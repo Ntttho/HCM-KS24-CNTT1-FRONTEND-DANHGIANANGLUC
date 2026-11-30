@@ -37,7 +37,7 @@
 
 > Mục 4.3.1 đến 4.3.3 và ý c của Mục 4.3.4 chấm trực tiếp trên mã nguồn.
 
-- [X] 4.3.1. Tìm kiếm và lọc
+- [ ] 4.3.1. Tìm kiếm và lọc
 - [X] 4.3.2. Phân trang
 - [X] 4.3.3. Đồng bộ URL
 
@@ -146,6 +146,15 @@ Kết quả đúng:
 ```text
 giao diện hiển thị cả 2 đúng rồi
 ```
+
+```
+rồi thêm bộ lọc theo danh mục nữa nhé bạn
+
+- AI hết token
+- em tự làm phần lọc theo danh mục
+```
+
+
 
 #### b) Vì sao hook hiển thị sai
 em không thực hiện cái này

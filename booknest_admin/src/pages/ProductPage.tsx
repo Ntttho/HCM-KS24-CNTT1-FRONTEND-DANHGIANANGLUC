@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { CategoryId, categories, Product } from '../type/Type';
 import InputSearch from '../components/InputSearch';
 import PaginationFooter from '../components/PaginationFooter';
+import FilterCategory from '../components/FilterCategory';
 
 const PAGE_SIZE = 10;
 
@@ -67,6 +68,7 @@ function ProductPage() {
     const [total, setTotal] = useState(0);
     const [keyword, setKeyword] = useState('');
     const [refreshKey, setRefreshKey] = useState(0);
+    const[keyFilterCategory, setKeyFilterCategory] = useState(keyword);
 
     const [pageError, setPageError] = useState('');
     const [formError, setFormError] = useState('');
@@ -232,6 +234,7 @@ function ProductPage() {
                         onChange={handleKeywordChange}
                         placeholder="Tìm theo tên hoặc SKU..."
                     />
+                    <FilterCategory categories={categories} value={keyFilterCategory} onChange={(value: string) => setKeyFilterCategory(value) }/>
                     <span className="product-count">{total} sản phẩm</span>
                 </div>
 
@@ -259,7 +262,10 @@ function ProductPage() {
                                         {keyword ? 'Không tìm thấy sản phẩm phù hợp.' : 'Chưa có sản phẩm nào.'}
                                     </td>
                                 </tr>
-                            ) : listProduct.map((product) => (
+                            ) : listProduct
+                            .filter((product) => !keyFilterCategory || product.categoryId === keyFilterCategory)
+                            
+                            .map((product) => (
                                 <tr key={product.id}>
                                     <td data-label="Tên">{product.name}</td>
                                     <td data-label="SKU">{product.sku}</td>
