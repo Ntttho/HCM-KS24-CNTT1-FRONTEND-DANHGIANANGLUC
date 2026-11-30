@@ -1,7 +1,10 @@
 import axios from 'axios';
 import React, { useEffect, useState } from 'react';
-
 import { CategoryId, categories, Product } from '../type/Type';
+import InputSearch from '../components/InputSearch';
+import PaginationFooter from '../components/PaginationFooter';
+
+const PAGE_SIZE = 10;
 
 type ApiProduct = {
     id: number | string;
@@ -11,6 +14,11 @@ type ApiProduct = {
     price: number;
     stock: number;
     status: 'active' | 'inactive';
+};
+
+type ApiProductList = {
+    data: ApiProduct[];
+    total: number;
 };
 
 type ProductFormData = Omit<Product, 'id'>;
@@ -55,22 +63,68 @@ function ProductPage() {
     const [isLoading, setIsLoading] = useState(true);
     const [isSaving, setIsSaving] = useState(false);
     const [isDeleting, setIsDeleting] = useState(false);
+    const [page, setPage] = useState(1);
+    const [total, setTotal] = useState(0);
+    const [keyword, setKeyword] = useState('');
+    const [refreshKey, setRefreshKey] = useState(0);
+
     const [pageError, setPageError] = useState('');
     const [formError, setFormError] = useState('');
     const [deleteError, setDeleteError] = useState('');
 
     useEffect(() => {
-        axios
-            .get<{ data: ApiProduct[] }>('/api/products')
-            .then((response) => {
-                setListProduct(response.data.data.map(toProduct));
-                setPageError('');
-            })
-            .catch((error: unknown) => {
-                setPageError(getErrorMessage(error, 'Không thể tải danh sách sản phẩm.'));
-            })
-            .finally(() => setIsLoading(false));
-    }, []);
+        const controller = new AbortController();
+        let isActive = true;
+
+        const timeout = window.setTimeout(() => {
+            setIsLoading(true);
+            setPageError('');
+
+            axios
+                .get<ApiProductList>('/api/products', {
+                    params: { q: keyword.trim(), page, limit: PAGE_SIZE },
+                    signal: controller.signal,
+                })
+                .then((response) => {
+                    if (!isActive) return;
+
+                    const maxPage = Math.max(1, Math.ceil(response.data.total / PAGE_SIZE));
+                    setTotal(response.data.total);
+                    if (page > maxPage) {
+                        setListProduct([]);
+                        setPage(maxPage);
+                        return;
+                    }
+                    setListProduct(response.data.data.map(toProduct));
+                })
+                .catch((error: unknown) => {
+                    if (!isActive || axios.isCancel(error)) return;
+                    setPageError(getErrorMessage(error, 'Không thể tải danh sách sản phẩm.'));
+                })
+                .finally(() => {
+                    if (isActive) setIsLoading(false);
+                });
+        }, keyword ? 300 : 0);
+
+        return () => {
+            isActive = false;
+            window.clearTimeout(timeout);
+            controller.abort();
+        };
+    }, [keyword, page, refreshKey]);
+
+    const totalPages = Math.ceil(total / PAGE_SIZE);
+
+    const handleKeywordChange = (newKeyword: string) => {
+        setKeyword(newKeyword);
+        setPage(1);
+    };
+
+    const pageChange = (newPage: number) => {
+        if (newPage >= 1 && newPage <= totalPages && newPage !== page) {
+            setPage(newPage);
+        }
+    };
 
     const getCategoryName = (categoryId: CategoryId) => {
         const category = categories.find((item) => item.id === categoryId);
@@ -129,20 +183,12 @@ function ProductPage() {
 
         try {
             if (productfix) {
-                const response = await axios.put<ApiProduct>(
-                    `/api/products/${productfix.id}`,
-                    payload,
-                );
-                const updatedProduct = toProduct(response.data);
-                setListProduct((current) =>
-                    current.map((product) =>
-                        product.id === updatedProduct.id ? updatedProduct : product,
-                    ),
-                );
+                await axios.put(`/api/products/${productfix.id}`, payload);
             } else {
-                const response = await axios.post<ApiProduct>('/api/products', payload);
-                setListProduct((current) => [toProduct(response.data), ...current]);
+                await axios.post('/api/products', payload);
+                setPage(1);
             }
+            setRefreshKey((current) => current + 1);
             closeFormModal();
         } catch (error: unknown) {
             setFormError(getErrorMessage(error, 'Không thể lưu sản phẩm.'));
@@ -158,11 +204,9 @@ function ProductPage() {
         setDeleteError('');
         try {
             await axios.delete(`/api/products/${productDelete.id}`);
-            setListProduct((current) =>
-                current.filter((product) => product.id !== productDelete.id),
-            );
             setIsModalDeleteOpen(false);
             setProductDelete(null);
+            setRefreshKey((current) => current + 1);
         } catch (error: unknown) {
             setDeleteError(getErrorMessage(error, 'Không thể xóa sản phẩm.'));
         } finally {
@@ -180,6 +224,15 @@ function ProductPage() {
                     <button className="btn-add" type="button" onClick={openAddModal}>
                         Thêm sản phẩm
                     </button>
+                </div>
+
+                <div className="products-toolbar">
+                    <InputSearch
+                        value={keyword}
+                        onChange={handleKeywordChange}
+                        placeholder="Tìm theo tên hoặc SKU..."
+                    />
+                    <span className="product-count">{total} sản phẩm</span>
                 </div>
 
                 {pageError && <p className="page-error" role="alert">{pageError}</p>}
@@ -201,26 +254,30 @@ function ProductPage() {
                             {isLoading ? (
                                 <tr><td colSpan={7} className="empty-row">Đang tải sản phẩm...</td></tr>
                             ) : listProduct.length === 0 ? (
-                                <tr><td colSpan={7} className="empty-row">Chưa có sản phẩm nào.</td></tr>
+                                <tr>
+                                    <td colSpan={7} className="empty-row">
+                                        {keyword ? 'Không tìm thấy sản phẩm phù hợp.' : 'Chưa có sản phẩm nào.'}
+                                    </td>
+                                </tr>
                             ) : listProduct.map((product) => (
                                 <tr key={product.id}>
-                                    <td>{product.name}</td>
-                                    <td>{product.sku}</td>
-                                    <td>{getCategoryName(product.categoryId)}</td>
-                                    <td>{formatPrice(product.price)}</td>
-                                    <td>
+                                    <td data-label="Tên">{product.name}</td>
+                                    <td data-label="SKU">{product.sku}</td>
+                                    <td data-label="Danh mục">{getCategoryName(product.categoryId)}</td>
+                                    <td data-label="Giá">{formatPrice(product.price)}</td>
+                                    <td data-label="Tồn kho">
                                         {product.stock === 0 ? (
                                             <span className="badge badge-out-of-stock">Hết sách</span>
                                         ) : product.stock}
                                     </td>
-                                    <td>
+                                    <td data-label="Trạng thái">
                                         {product.status === 'inactive' ? (
                                             <span className="badge badge-inactive">Ngừng phát hành</span>
                                         ) : (
                                             <span className="badge badge-active">Đang phát hành</span>
                                         )}
                                     </td>
-                                    <td>
+                                    <td data-label="Thao tác">
                                         <div className="action-group">
                                             <button
                                                 className="btn-edit"
@@ -243,6 +300,11 @@ function ProductPage() {
                         </tbody>
                     </table>
                 </div>
+                <PaginationFooter
+                    page={page}
+                    totalPages={totalPages}
+                    onPageChange={pageChange}
+                />
             </main>
 
             {(isModalAddOpen || isModalEditOpen) && (
